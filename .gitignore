@@ -1,0 +1,11 @@
+build/
+dist/
+inputs/
+backups/
+releases/
+docs/
+NOTES.md
+.DS_Store
+*.zip
+__pycache__/
+NEXUS.txt

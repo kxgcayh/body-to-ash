@@ -1,0 +1,11 @@
+Flag Hidden 0
+{
+	Script
+	Property
+	Variable
+}
+Flag Conditional 1
+{
+	Script
+	Variable
+}

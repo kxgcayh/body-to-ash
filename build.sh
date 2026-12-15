@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"; mkdir -p build dist/stage/SKSE/Plugins dist/stage/Scripts dist/stage/Source/Scripts build/pex
 SDK="${WINSDK_PATH:-/Volumes/S512/Windows/Build-Tools/winsdk}"; V="${VCPKG_INSTALLED:-/Volumes/S512/Windows/Build-Tools/vcpkg/installed/x64-windows-cross}"
 NG="${COMMONLIB:-/Volumes/S512/Projects/ETC/skyrim-workspace/mods/DovaJump-1.7/extern/CommonLibSSE-NG}"; NGLIB="${COMMONLIB_LIB:-/Volumes/S512/Projects/ETC/skyrim-workspace/mods/DovaJump-1.7/build-ng15/CommonLibSSE/CommonLibSSE.lib}"
-VER=0.2.0; NAME="Body to Ash"
+VER=0.2.3; NAME="Body to Ash"
 nice -n 19 /opt/homebrew/opt/llvm/bin/clang-cl --target=x86_64-pc-windows-msvc /c /EHsc /O2 /MD -clang:-std=c++23 /Zc:preprocessor /DNDEBUG \
   -imsvc "$SDK/crt/include" -imsvc "$SDK/sdk/include/ucrt" -imsvc "$SDK/sdk/include/shared" -imsvc "$SDK/sdk/include/um" -imsvc "$SDK/sdk/include/winrt" \
   -DENABLE_SKYRIM_AE=1 -DENABLE_SKYRIM_SE=1 -DHAS_SKYRIM_MULTI_TARGETING=1 -DNOMINMAX -DSKSE_SUPPORT_PATCH_SAFETY=1 -DSPDLOG_COMPILED_LIB -DSPDLOG_FMT_EXTERNAL \
@@ -20,5 +20,5 @@ cp build/pex/BodyToAsh.pex dist/stage/Scripts/; cp papyrus/BodyToAsh.psc dist/st
 cp build/BodyToAsh.dll data/BodyToAsh.ini dist/stage/SKSE/Plugins/
 Z="$PWD/dist/$NAME $VER.zip"; [ ! -e "$Z" ] || mv "$Z" "$Z.old"
 (cd dist/stage && zip -q -X -D -r "$Z" SKSE Scripts Source)
-printf '[General]\r\ngameName=SkyrimSE\r\nmodID=0\r\nfileID=0\r\nname=%s\r\nmodName=%s\r\nversion=%s\r\ncategory=39\r\nfileCategory=1\r\ninstalled=false\r\nremoved=false\r\n' "$NAME" "$NAME" "$VER" > "$Z.meta"
+printf '[General]\r\ngameName=SkyrimSE\r\nmodID=0\r\nfileID=0\r\nname=%s\r\nmodName=%s\r\nversion=%s\r\ncategory=78\r\nfileCategory=1\r\ninstalled=false\r\nremoved=false\r\n' "$NAME" "$NAME" "$VER" > "$Z.meta"
 ls -l build/BodyToAsh.dll "$Z"

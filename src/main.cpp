@@ -23,9 +23,10 @@ namespace
 	int                                 g_seconds = 10;
 	float                               g_scanRadius = 2500.f;
 	float                               g_burnSeconds = 4.f;
-	bool                                g_messages = true;
+	bool                                g_messages = false;
 	bool                                g_dryRun = false;
 	float                               g_pileScale = 0.5f;
+	float                               g_forgeAhead = 167.f;
 	std::vector<Pile>                   g_piles;       // main thread only
 	std::atomic_bool                    g_placing = false;
 	std::unordered_map<RE::FormID, int> g_perFire;     // piles already put around each fire
@@ -80,6 +81,7 @@ namespace
 				if (key == "scanradius") g_scanRadius = Number(v[0], 2500.f);
 				if (key == "burnseconds") g_burnSeconds = Number(v[0], 4.f);
 				if (key == "pilescale") g_pileScale = std::clamp(Number(v[0], 0.5f), 0.1f, 2.f);
+				if (key == "forgeahead") g_forgeAhead = Number(v[0], 167.f);
 				if (key == "dryrun") g_dryRun = v[0] != "0";
 				if (key == "messages") g_messages = v[0] != "0";
 			} else if (section == "[fires]" && v.size() >= 4) {
@@ -175,10 +177,16 @@ namespace
 		if (!p.move) return p;
 		static constexpr float side[] = { 35.f, -35.f, 85.f, -85.f, 135.f, -135.f, 180.f };
 		const auto  d = RE::PlayerCharacter::GetSingleton()->GetPosition() - a_fire.pos;
-		const float angle = std::atan2(d.y, d.x) + side[g_perFire[a_fire.ref]++ % std::size(side)] * 0.0174533f;
-		p.pos.x += std::cos(angle) * a_fire.rule->pile * a_fire.scale;
-		p.pos.y += std::sin(angle) * a_fire.rule->pile * a_fire.scale;
-		p.pos.z = GroundAt(p.pos) + 4.f;
+		// Fire effects are often scaled up without being wider on the floor (1.92 in the Riverwood inn), so limit the scale here.
+		const float dist = a_fire.rule->pile * std::clamp(a_fire.scale, 0.5f, 1.3f);
+		const int   first = g_perFire[a_fire.ref]++;
+		for (int i = 0; i < static_cast<int>(std::size(side)); ++i) {
+			const float angle = std::atan2(d.y, d.x) + side[(first + i) % std::size(side)] * 0.0174533f;
+			p.pos = { a_fire.pos.x + std::cos(angle) * dist, a_fire.pos.y + std::sin(angle) * dist, a_fire.pos.z };
+			const float z = GroundAt(p.pos);
+			p.pos.z = z + 4.f;
+			if (std::abs(z - a_fire.pos.z) <= 40.f) break;  // otherwise a table or a wall: try the next place
+		}
 		return p;
 	}
 
@@ -212,7 +220,7 @@ namespace
 		if (!player || !player->Is3DLoaded() || !tes || !ui || ui->GameIsPaused()) return;
 
 		const auto start = std::chrono::steady_clock::now();
-		std::vector<Fire>                  fires;
+		std::vector<Fire>                  fires, coals;
 		std::vector<RE::NiPoint3>          forges;
 		std::vector<RE::NiPointer<RE::Actor>> dead;
 		int                                refs = 0;
@@ -223,15 +231,31 @@ namespace
 				if (!actor->IsPlayerRef() && actor->IsDead() && actor->Get3D() && !g_burned.contains(actor->GetFormID()) &&
 					actor->GetActorRuntimeData().criticalStage == RE::ACTOR_CRITICAL_STAGE::kNone) dead.emplace_back(actor);
 			} else if (const auto* base = a_ref->GetBaseObject()) {
-				if (const auto* rule = FindRule(base))
+				const bool  marker = IsForgeMarker(base);
+				const auto* rule = FindRule(base);
+				if (marker) {
+					// Most forges are part of a house model. The coals lie straight ahead of the place where the smith stands.
+					forges.push_back(a_ref->GetPosition());
+					auto        pos = a_ref->GetPosition();
+					const float z = a_ref->GetAngleZ();
+					pos.x += std::sin(z) * g_forgeAhead;
+					pos.y += std::cos(z) * g_forgeAhead;
+					if (rule) coals.push_back({ a_ref->GetFormID(), rule, pos, 1.f });
+				} else if (rule) {
 					fires.push_back({ a_ref->GetFormID(), rule, a_ref->GetPosition(), a_ref->GetScale() });
-				if (IsForgeMarker(base)) forges.push_back(a_ref->GetPosition());
+				}
 			}
 			return RE::BSContainer::ForEachResult::kContinue;
 		});
 		std::erase_if(fires, [&](const Fire& f) {
 			return f.rule->forge && std::ranges::none_of(forges, [&](const auto& p) { return p.GetDistance(f.pos) < 400.f; });
 		});
+
+		// A forge that has its own model rule keeps that one.
+		const auto known = fires.size();
+		for (const auto& c : coals)
+			if (std::none_of(fires.begin(), fires.begin() + known, [&](const Fire& f) { return std::hypot(f.pos.x - c.pos.x, f.pos.y - c.pos.y) < 150.f; }))
+				fires.push_back(c);
 
 		static std::size_t lastFires = 0, lastDead = 0;
 		if (fires.size() != lastFires || dead.size() != lastDead) {
@@ -339,13 +363,13 @@ namespace
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse, { .logName = "BodyToAsh" });
-	SKSE::log::info("Body to Ash 0.2.0");
+	SKSE::log::info("Body to Ash 0.2.3");
 	return SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 }
 
 extern "C" __declspec(dllexport) constinit SKSE::PluginVersionData SKSEPlugin_Version = []() noexcept {
 	SKSE::PluginVersionData v;
-	v.PluginVersion({ 0, 2, 0, 0 });
+	v.PluginVersion({ 0, 2, 3, 0 });
 	v.PluginName("BodyToAsh");
 	v.AuthorName("kxgcayh");
 	v.UsesAddressLibrary();

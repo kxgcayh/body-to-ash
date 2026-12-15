@@ -16,7 +16,7 @@ description = "Drag a dead body onto a fire and it burns to an ash pile. The loo
 mod_id = 203352
 file_id = 857885   # 0.2.4
 category = "main"
-mod_category = 78  # Immersion
+mod_category = 24  # Gameplay
 
 [github]
 repo = "kxgcayh/body-to-ash"

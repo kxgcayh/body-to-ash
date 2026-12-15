@@ -63,7 +63,7 @@ See `BUILDING.md`.
 
 ## Verification Status
 
-Tested in game on Skyrim 1.7.104 with versions 0.2.0 to 0.2.3. Version 0.2.4 only adds the protection of dragons.
+Tested in game on Skyrim 1.7.104 with versions 0.2.0 to 0.2.4. Version 0.2.4 was tested at Alvor's forge.
 
 - Campfire: two bodies burned one after the other, each with its own ash pile beside the fire.
 - Lunar Forge: bodies burned, and gold was taken from an ash pile.

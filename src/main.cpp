@@ -14,7 +14,8 @@
 
 namespace
 {
-	struct Rule { std::string model; float radius{}, low{}, high{}; bool forge{}; };
+	struct Rule { std::string model; float radius{}, low{}, high{}, pile{}; bool forge{}; };
+	struct Pile { RE::ActorHandle body; RE::NiPoint3 pos; bool move; int tries; };  // ash pile still to be placed
 	struct Fire { RE::FormID ref; const Rule* rule; RE::NiPoint3 pos; float scale; };
 	struct Body { int seconds{}, away{}; bool reported{}; };
 
@@ -24,6 +25,10 @@ namespace
 	float                               g_burnSeconds = 4.f;
 	bool                                g_messages = true;
 	bool                                g_dryRun = false;
+	float                               g_pileScale = 0.5f;
+	std::vector<Pile>                   g_piles;       // main thread only
+	std::atomic_bool                    g_placing = false;
+	std::unordered_map<RE::FormID, int> g_perFire;     // piles already put around each fire
 	RE::TESObjectACTI*                  g_pile = nullptr;
 	RE::TESEffectShader*                g_flames = nullptr;
 	std::unordered_set<RE::FormID>       g_burned;      // sent to the script since the last load
@@ -74,10 +79,11 @@ namespace
 				if (key == "seconds") g_seconds = static_cast<int>(Number(v[0], 10.f));
 				if (key == "scanradius") g_scanRadius = Number(v[0], 2500.f);
 				if (key == "burnseconds") g_burnSeconds = Number(v[0], 4.f);
+				if (key == "pilescale") g_pileScale = std::clamp(Number(v[0], 0.5f), 0.1f, 2.f);
 				if (key == "dryrun") g_dryRun = v[0] != "0";
 				if (key == "messages") g_messages = v[0] != "0";
-			} else if (section == "[fires]" && v.size() >= 3) {
-				g_rules.push_back({ key, Number(v[0], 0.f), Number(v[1], 0.f), Number(v[2], 0.f), v.size() > 3 && Lower(v[3]) == "forge" });
+			} else if (section == "[fires]" && v.size() >= 4) {
+				g_rules.push_back({ key, Number(v[0], 0.f), Number(v[1], 0.f), Number(v[2], 0.f), Number(v[3], 0.f), v.size() > 4 && Lower(v[4]) == "forge" });
 			} else {
 				SKSE::log::warn("ignored line: {}", line);
 			}
@@ -139,6 +145,63 @@ namespace
 		auto* args = RE::MakeFunctionArguments(static_cast<RE::Actor*>(a_actor), static_cast<RE::TESObjectACTI*>(g_pile),
 			static_cast<RE::TESEffectShader*>(g_flames), static_cast<float>(g_burnSeconds));
 		return vm->DispatchStaticCall("BodyToAsh", "Burn", args, result);
+	}
+
+	// Height of the ground or floor at a point near the fire; the fire's own height when the ray finds nothing believable.
+	float GroundAt(const RE::NiPoint3& a_pos)
+	{
+		const auto* cell = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+		auto*       world = cell ? cell->GetbhkWorld() : nullptr;
+		if (!world) return a_pos.z;
+		const float scale = RE::bhkWorld::GetWorldScale();
+		const RE::NiPoint3 from{ a_pos.x, a_pos.y, a_pos.z + 100.f }, to{ a_pos.x, a_pos.y, a_pos.z - 150.f };
+		RE::bhkPickData pick;
+		pick.rayInput.from = from * scale;
+		pick.rayInput.to = to * scale;
+		pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
+		{
+			RE::BSReadLockGuard lock(world->worldLock);
+			world->PickObject(pick);
+		}
+		if (!pick.rayOutput.HasHit()) return a_pos.z;
+		const float z = from.z + (to.z - from.z) * pick.rayOutput.hitFraction;
+		return std::abs(z - a_pos.z) <= 80.f ? z : a_pos.z;
+	}
+
+	// Beside the fire, on the player's side. Later piles go left and right of the first so that they do not overlap.
+	Pile PlanPile(RE::Actor* a_actor, const Fire& a_fire)
+	{
+		Pile p{ a_actor->GetHandle(), a_fire.pos, a_fire.rule->pile > 0.f, 0 };
+		if (!p.move) return p;
+		static constexpr float side[] = { 35.f, -35.f, 85.f, -85.f, 135.f, -135.f, 180.f };
+		const auto  d = RE::PlayerCharacter::GetSingleton()->GetPosition() - a_fire.pos;
+		const float angle = std::atan2(d.y, d.x) + side[g_perFire[a_fire.ref]++ % std::size(side)] * 0.0174533f;
+		p.pos.x += std::cos(angle) * a_fire.rule->pile * a_fire.scale;
+		p.pos.y += std::sin(angle) * a_fire.rule->pile * a_fire.scale;
+		p.pos.z = GroundAt(p.pos) + 4.f;
+		return p;
+	}
+
+	// Runs every 0.1 s while a body burns, to place the pile before its model has loaded.
+	void PlacePiles()
+	{
+		std::erase_if(g_piles, [](Pile& p) {
+			const auto body = p.body.get();
+			if (!body || ++p.tries > 300) { SKSE::log::warn("no ash pile to place"); return true; }
+			const auto* extra = body->extraList.GetByType<RE::ExtraAshPileRef>();
+			const auto  pile = extra ? extra->ashPileRef.get() : nullptr;
+			if (!pile) return false;
+			const auto was = pile->GetPosition();
+			pile->SetScale(g_pileScale);
+			if (p.move) {
+				pile->SetAngle({ 0.f, 0.f, pile->GetAngleZ() });
+				pile->SetPosition(p.pos);
+			}
+			SKSE::log::info("ash pile [{:08X}] of {} at ({:.0f}, {:.0f}, {:.0f}), was ({:.0f}, {:.0f}, {:.0f}), model loaded: {}", pile->GetFormID(),
+				body->GetName(), pile->GetPositionX(), pile->GetPositionY(), pile->GetPositionZ(), was.x, was.y, was.z, pile->Is3DLoaded());
+			return true;
+		});
+		g_placing = !g_piles.empty();
 	}
 
 	void Scan()
@@ -224,6 +287,8 @@ namespace
 					Tell(std::format("{} would burn now.", actor->GetName()));
 				} else if (Burn(actor.get())) {
 					g_burned.insert(id);
+					g_piles.push_back(PlanPile(actor.get(), *best));
+					g_placing = true;
 					Tell(std::format("{} burns.", actor->GetName()));
 					SKSE::log::info("  [{:08X}] sent to the script", id);
 				} else {
@@ -246,18 +311,26 @@ namespace
 			g_bodies.clear();
 			g_near.clear();
 			g_burned.clear();
+			g_piles.clear();
+			g_perFire.clear();
+			g_placing = false;
 		}
 		if (a_msg->type != SKSE::MessagingInterface::kDataLoaded) return;
 		ReadIni();
 		g_pile = RE::TESForm::LookupByID<RE::TESObjectACTI>(0x00001B);      // DefaultAshPile1
 		g_flames = RE::TESForm::LookupByID<RE::TESEffectShader>(0x01B212);  // FireFXShader
 		if (!g_pile || !g_flames) SKSE::log::error("vanilla ash pile or fire shader not found: nothing will burn");
-		// No hooks: once a second, ask SKSE to run one scan on the main thread. Never more than one waiting.
+		// No hooks: SKSE runs one scan a second on the main thread, and places piles in between. Never more than one task waiting.
 		std::thread([] {
-			for (;;) {
-				std::this_thread::sleep_for(std::chrono::seconds(1));
-				if (!g_queued.exchange(true))
-					SKSE::GetTaskInterface()->AddTask([] { Scan(); g_queued = false; });
+			for (unsigned tick = 1;; ++tick) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+				const bool scan = tick % 10 == 0;
+				if ((scan || g_placing) && !g_queued.exchange(true))
+					SKSE::GetTaskInterface()->AddTask([scan] {
+						if (g_placing) PlacePiles();
+						if (scan) Scan();
+						g_queued = false;
+					});
 			}
 		}).detach();
 	}
@@ -266,13 +339,13 @@ namespace
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse, { .logName = "BodyToAsh" });
-	SKSE::log::info("Body to Ash 0.1.1");
+	SKSE::log::info("Body to Ash 0.2.0");
 	return SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 }
 
 extern "C" __declspec(dllexport) constinit SKSE::PluginVersionData SKSEPlugin_Version = []() noexcept {
 	SKSE::PluginVersionData v;
-	v.PluginVersion({ 0, 1, 1, 0 });
+	v.PluginVersion({ 0, 2, 0, 0 });
 	v.PluginName("BodyToAsh");
 	v.AuthorName("kxgcayh");
 	v.UsesAddressLibrary();

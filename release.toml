@@ -13,8 +13,8 @@ description = "Drag a dead body onto a fire and it burns to an ash pile. The loo
 "Source/Scripts/BodyToAsh.psc" = "papyrus/BodyToAsh.psc"
 
 [nexus]
-mod_id = 0         # set after the page exists
-file_id = 0        # set after the first upload on the website
+mod_id = 203352
+file_id = 857885   # 0.2.4
 category = "main"
 mod_category = 78  # Immersion
 

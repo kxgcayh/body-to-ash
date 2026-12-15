@@ -122,6 +122,8 @@ namespace
 		const auto* base = a_actor->GetActorBase();
 		if (a_actor->IsEssential()) return "essential";
 		if (base && base->IsUnique()) return "unique";
+		// ActorTypeDragon: the game burns dragons itself when their soul is absorbed.
+		if (base && (base->HasKeywordID(0x035D59) || (base->race && base->race->HasKeywordID(0x035D59)))) return "dragon";
 		if (base && (base->HasKeywordID(0x000EDF) || (base->race && base->race->HasKeywordID(0x000EDF)))) return "cannot disintegrate";
 		if (const auto* x = a_actor->extraList.GetByType<RE::ExtraAliasInstanceArray>()) {
 			RE::BSReadLockGuard lock(x->lock);
@@ -363,13 +365,13 @@ namespace
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse, { .logName = "BodyToAsh" });
-	SKSE::log::info("Body to Ash 0.2.3");
+	SKSE::log::info("Body to Ash 0.2.4");
 	return SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 }
 
 extern "C" __declspec(dllexport) constinit SKSE::PluginVersionData SKSEPlugin_Version = []() noexcept {
 	SKSE::PluginVersionData v;
-	v.PluginVersion({ 0, 2, 3, 0 });
+	v.PluginVersion({ 0, 2, 4, 0 });
 	v.PluginName("BodyToAsh");
 	v.AuthorName("kxgcayh");
 	v.UsesAddressLibrary();

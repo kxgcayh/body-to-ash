@@ -1,6 +1,6 @@
 # Body to Ash
 
-**Version 0.2.3**
+**Version 0.2.4**
 
 Drag a dead body onto a fire and it burns to ash. After about 10 seconds on the fire the body goes up in flames, then leaves an ash pile on the ground beside the fire. The loot stays in the ash pile.
 
@@ -29,7 +29,7 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 
 **Fires that count:** campfires (normal and giant), burning fireplace wood, the common open fire effects, blacksmith forges, and the fire of the Lunar Forge, where the pile stays on the coals. Other fires can be added in the INI by model name.
 
-**Bodies that never burn:** essential and unique characters, characters an active quest marks as essential or as a quest object, and anything the game marks as impossible to disintegrate.
+**Bodies that never burn:** dragons, essential and unique characters, characters an active quest marks as essential or as a quest object, and anything the game marks as impossible to disintegrate.
 
 **A burned body cannot be brought back**, except by loading an earlier save. Only dead bodies are touched; a living character standing in a fire is ignored.
 
@@ -63,7 +63,7 @@ See `BUILDING.md`.
 
 ## Verification Status
 
-Tested in game on Skyrim 1.7.104 with versions 0.2.0 to 0.2.3.
+Tested in game on Skyrim 1.7.104 with versions 0.2.0 to 0.2.3. Version 0.2.4 only adds the protection of dragons.
 
 - Campfire: two bodies burned one after the other, each with its own ash pile beside the fire.
 - Lunar Forge: bodies burned, and gold was taken from an ash pile.
@@ -72,7 +72,7 @@ Tested in game on Skyrim 1.7.104 with versions 0.2.0 to 0.2.3.
 - A body lying beside a campfire was left alone.
 - No script errors. A scan took 0.03 to 2.8 ms, once a second.
 
-Not tested yet: other forges, giant campfires and fireplaces, two bodies burning at the same moment, removing the mod from a running save.
+Not tested yet: other forges, giant campfires and fireplaces, two bodies burning at the same moment, removing the mod from a running save, a dragon dying on a fire.
 
 ## Credits and Permissions
 

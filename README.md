@@ -2,6 +2,8 @@
 
 **Version 0.2.4**
 
+Download: [Body to Ash on Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/203352)
+
 Drag a dead body onto a fire and it burns to ash. After about 10 seconds on the fire the body goes up in flames, then leaves an ash pile on the ground beside the fire. The loot stays in the ash pile.
 
 No plugin (`.esp`), so it takes no load order slot.

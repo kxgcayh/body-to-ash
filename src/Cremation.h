@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <string_view>
 #include <system_error>
@@ -49,7 +50,8 @@ namespace cremation
 		int away = 0;
 		Phase phase = Phase::off;
 
-		Phase Contact(int delay)
+		// A lit body has caught fire already, so it skips the smoke-only phase.
+		Phase Contact(int delay, bool lit = false)
 		{
 			if (phase == Phase::engulf) return phase;
 			// Neither first contact nor returning from a gap earns a full second.
@@ -57,7 +59,7 @@ namespace cremation
 			away = 0;
 			if (seconds >= delay) phase = Phase::engulf;
 			else if (seconds * 2 >= delay) phase = Phase::burn;
-			else if (seconds * 5 >= delay) phase = Phase::kindle;
+			else if (lit || seconds * 5 >= delay) phase = Phase::kindle;
 			else phase = Phase::heat;
 			return phase;
 		}
@@ -71,6 +73,64 @@ namespace cremation
 		}
 	};
 
+	enum class Source { none, torch, spell, weapon };
+
+	constexpr const char* SourceName(Source source)
+	{
+		switch (source) {
+		case Source::torch: return "torch";
+		case Source::spell: return "fire spell";
+		case Source::weapon: return "fire weapon";
+		default: return "nothing";
+		}
+	}
+
+	// A torch or spell must stay on the same body for the whole time. Any gap or change starts over.
+	struct Hold {
+		std::uint32_t body = 0;
+		Source source = Source::none;
+		int seconds = 0;
+
+		bool Feed(std::uint32_t target, Source with, int needed)
+		{
+			if (!target || with == Source::none) {
+				*this = {};
+				return false;
+			}
+			if (target != body || with != source) *this = { target, with, 0 };
+			else ++seconds;
+			if (seconds < needed) return false;
+			*this = {};
+			return true;
+		}
+	};
+
+	// Hits with a fire weapon on one body. They count together only when each follows the last closely.
+	struct Hits {
+		std::uint32_t body = 0;
+		int count = 0;
+		int idle = 0;
+
+		void Tick() { if (body && ++idle > 5) *this = {}; }
+
+		bool Add(std::uint32_t target, int needed)
+		{
+			if (target != body) *this = { target, 0, 0 };
+			idle = 0;
+			if (++count < needed) return false;
+			*this = {};
+			return true;
+		}
+	};
+
+	// Distance of a point from the line of sight. Negative when the point is behind the viewer.
+	inline float RayMiss(float px, float py, float pz, float dx, float dy, float dz)
+	{
+		const float along = px * dx + py * dy + pz * dz;
+		if (along <= 0.f) return -1.f;
+		return std::hypot(px - along * dx, py - along * dy, pz - along * dz);
+	}
+
 	struct Visuals {
 		bool progressive = true;
 		bool smoke = true;
@@ -78,6 +138,14 @@ namespace cremation
 		bool glow = true;
 		float coolingSeconds = 10.f;
 		int quality = 2;
+
+		// Used once enough bodies already burn with every effect.
+		Visuals Reduced() const
+		{
+			Visuals v = *this;
+			v.smoke = v.embers = false;
+			return v;
+		}
 
 		bool Cool() const { return quality > 0 && coolingSeconds > 0.f; }
 

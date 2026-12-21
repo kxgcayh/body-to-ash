@@ -30,6 +30,8 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 4. The pile is half the vanilla size by default. The mod tries the ground on your side of the fire first, then checks other positions around the fire to avoid obstacles and recent piles.
 5. Once its model loads, the pile cools for 10 seconds by default. Loot is available during cooling.
 
+**Setting a body alight yourself:** raise a torch (hold block) or keep a continuous fire spell such as Flames on a body for about 3 seconds. The body then burns on its own, about 20 seconds from a torch and 15 from a spell, and the ash pile stays where it lay. Firebolts, a lowered torch and anything you do in combat never count. Bodies in water do not light. Fire-enchanted weapons can be enabled in the INI under `[Ignition]`.
+
 **Fires that count:** campfires (normal and giant), burning fireplace wood, the common open fire effects, blacksmith forges, and the fire of the Lunar Forge, where the pile stays on the coals. Other fires can be added in the INI by model name.
 
 **Bodies that never burn:** dragons, essential and unique characters, characters an active quest marks as essential or as a quest object, and anything the game marks as impossible to disintegrate.
@@ -57,6 +59,12 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 | `Visuals.AshCoolingSeconds` | 10 | cooling duration in seconds |
 | `Visuals.VisualQuality` | 2 | 0 for basic flames and smoke, 1 for progressive flames and cooling, 2 for sparks and embers |
 | `Audio.Enabled` | 1 | spatial fire and collapse sounds |
+| `Visuals.FullEffectBodies` | 5 | bodies burning at once with every effect, further ones burn without smoke and embers |
+| `Ignition.Torch`, `Ignition.FireSpells` | 1 | setting bodies alight with a raised torch or a continuous fire spell |
+| `Ignition.FireWeapons` | 0 | the same with 3 hits (`WeaponHits`) of a fire-enchanted weapon |
+| `Ignition.HoldSeconds` | 3 | how long the torch or spell must stay on the body |
+| `Ignition.InCombat` | 0 | 1 = also works in combat |
+| `Ignition.TorchSeconds`, `SpellSeconds`, `WeaponSeconds` | 16, 11, 11 | seconds a lit body burns before the flames engulf it |
 | `Audio.Volume` | 0.75 | relative sound level, from 0 to 1 |
 
 `Visuals.Charring` is reserved pending testing across skin, armor and creature meshes.

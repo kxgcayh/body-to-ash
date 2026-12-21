@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -31,6 +32,7 @@ namespace
 		Phase phase = Phase::off;
 		RE::BSSoundHandle sound;
 		bool shader = false;
+		bool reduced = false;
 	};
 	struct Pile {
 		RE::ActorHandle body;
@@ -52,6 +54,18 @@ namespace
 		bool protectedBody = false;
 		Effects effects;
 	};
+	struct Lit { RE::ActorHandle handle; cremation::Source source; int seconds; };
+	struct Ignition {
+		bool torch = true;
+		bool spells = true;
+		bool weapons = false;
+		bool inCombat = false;
+		int  hold = 3;
+		int  hits = 3;
+		int  torchSeconds = 16;
+		int  spellSeconds = 11;
+		int  weaponSeconds = 11;
+	};
 	struct SavedPile { RE::FormID body; RE::NiPoint3 pos; std::uint32_t move; };
 
 	std::vector<Rule>                   g_rules;
@@ -70,6 +84,13 @@ namespace
 	RE::BGSSoundDescriptorForm*         g_crackle = nullptr;
 	RE::BGSSoundDescriptorForm*         g_collapse = nullptr;
 	bool                                g_hasEffects = false;
+	Ignition                            g_ignition;
+	int                                 g_fullEffects = 5;
+	std::unordered_map<RE::FormID, Lit> g_lit;         // burning without a fire under them
+	cremation::Hold                     g_hold;
+	cremation::Hits                     g_hits;
+	std::mutex                          g_hitLock;
+	std::vector<std::pair<RE::FormID, RE::FormID>> g_newHits;  // body, weapon
 	std::vector<Pile>                   g_piles;       // main thread only
 	std::vector<SavedPile>              g_restoredPiles;
 	std::atomic_bool                    g_placing = false;
@@ -139,7 +160,19 @@ namespace
 				if (key == "embers") g_visuals.embers = Number(v[0], 1.f) != 0.f;
 				if (key == "ashglow") g_visuals.glow = Number(v[0], 1.f) != 0.f;
 				if (key == "ashcoolingseconds") g_visuals.coolingSeconds = std::clamp(Number(v[0], 10.f), 0.f, 600.f);
+				if (key == "fulleffectbodies") g_fullEffects = static_cast<int>(std::clamp(Number(v[0], 5.f), 0.f, 100.f));
 				if (key == "visualquality") g_visuals.quality = static_cast<int>(std::clamp(Number(v[0], 2.f), 0.f, 2.f));
+			} else if (section == "[ignition]") {
+				const auto seconds = [&](float a_default) { return static_cast<int>(std::clamp(Number(v[0], a_default), 0.f, 86400.f)); };
+				if (key == "torch") g_ignition.torch = Number(v[0], 1.f) != 0.f;
+				if (key == "firespells") g_ignition.spells = Number(v[0], 1.f) != 0.f;
+				if (key == "fireweapons") g_ignition.weapons = Number(v[0], 0.f) != 0.f;
+				if (key == "incombat") g_ignition.inCombat = Number(v[0], 0.f) != 0.f;
+				if (key == "holdseconds") g_ignition.hold = std::max(1, seconds(3.f));
+				if (key == "weaponhits") g_ignition.hits = std::max(1, seconds(3.f));
+				if (key == "torchseconds") g_ignition.torchSeconds = seconds(16.f);
+				if (key == "spellseconds") g_ignition.spellSeconds = seconds(11.f);
+				if (key == "weaponseconds") g_ignition.weaponSeconds = seconds(11.f);
 			} else if (section == "[audio]") {
 				if (key == "enabled") g_audio = Number(v[0], 1.f) != 0.f;
 				if (key == "volume") g_volume = std::clamp(Number(v[0], 0.75f), 0.f, 1.f);
@@ -274,16 +307,26 @@ namespace
 	}
 
 
+	// Bodies that burn or cool with every effect right now.
+	int FullEffects()
+	{
+		const auto full = [](const Effects& a_fx) { return a_fx.phase != Phase::off && !a_fx.reduced; };
+		return static_cast<int>(std::ranges::count_if(g_bodies, [&](const auto& b) { return full(b.second.effects); }) +
+			std::ranges::count_if(g_piles, [&](const Pile& p) { return full(p.effects); }));
+	}
+
 	void SetPhase(Effects& a_fx, RE::TESObjectREFR& a_target, Phase a_phase, float a_duration)
 	{
 		if (!g_hasEffects || g_dryRun || a_fx.phase == a_phase) return;
 		// Keep one spatial loop across body phases, and remove only shaders owned by our ESP.
 		const auto previous = a_fx.phase;
+		if (previous == Phase::off) a_fx.reduced = FullEffects() >= g_fullEffects;
+		const auto visuals = a_fx.reduced ? g_visuals.Reduced() : g_visuals;
 		if (a_fx.shader) StopShaders(a_target.GetHandle());
 		a_fx.shader = false;
 		a_fx.phase = a_phase;
 		if (a_phase == Phase::smolder) StopSound(a_fx.sound);
-		g_visuals.Play(previous, a_phase, a_duration, [&](Shader id, float duration) {
+		visuals.Play(previous, a_phase, a_duration, [&](Shader id, float duration) {
 			auto* shader = g_shaders[static_cast<std::size_t>(id)];
 			if (shader && duration > 0.f && a_target.ApplyEffectShader(shader, duration)) a_fx.shader = true;
 		});
@@ -338,6 +381,123 @@ namespace
 		p.pos = { spot.x, spot.y, spot.z };
 		return p;
 	}
+
+	bool IsFire(const RE::MagicItem* a_item)
+	{
+		return a_item && std::ranges::any_of(a_item->effects, [](const RE::Effect* e) {
+			return e && e->baseEffect && e->baseEffect->data.resistVariable == RE::ActorValue::kResistFire &&
+			       (e->baseEffect->IsHostile() || e->baseEffect->IsDetrimental());
+		});
+	}
+
+	// What the player is holding against a body right now. A single firebolt or a lowered torch never counts.
+	cremation::Source HeldFire(RE::PlayerCharacter& a_player)
+	{
+		if (g_ignition.spells) {
+			for (const auto hand : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand }) {
+				const auto* caster = a_player.GetMagicCaster(hand);
+				if (caster && caster->currentSpell && caster->state == RE::MagicCaster::State::kCasting &&
+					caster->currentSpell->GetCastingType() == RE::MagicSystem::CastingType::kConcentration &&
+					IsFire(caster->currentSpell)) return cremation::Source::spell;
+			}
+		}
+		if (g_ignition.torch && a_player.IsBlocking()) {
+			const auto* object = a_player.GetEquippedObject(true);
+			const auto* light = object ? object->As<RE::TESObjectLIGH>() : nullptr;
+			if (light && light->CanBeCarried()) return cremation::Source::torch;
+		}
+		return cremation::Source::none;
+	}
+
+	void Light(RE::Actor& a_body, cremation::Source a_source, int a_seconds)
+	{
+		if (const auto kept = Kept(&a_body); !kept.empty()) {
+			Tell(std::format("{} is kept ({}).", a_body.GetName(), kept));
+			return;
+		}
+		if (a_body.IsInWater()) {
+			SKSE::log::info("in water, not lit: [{:08X}]", a_body.GetFormID());
+			return;
+		}
+		g_lit[a_body.GetFormID()] = { a_body.GetHandle(), a_source, a_seconds };
+		Tell(std::format("{} catches fire ({}).", a_body.GetName(), cremation::SourceName(a_source)));
+		SKSE::log::info("lit [{:08X}] by {}, heat {} s", a_body.GetFormID(), cremation::SourceName(a_source), a_seconds);
+	}
+
+	bool IsBurning(const RE::Actor& a_body)
+	{
+		return g_lit.contains(a_body.GetFormID()) || std::ranges::any_of(g_piles, [&](const Pile& p) { return p.body.get().get() == &a_body; });
+	}
+
+	void Ignite(const std::vector<RE::NiPointer<RE::Actor>>& a_dead)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		std::vector<std::pair<RE::FormID, RE::FormID>> hits;
+		{
+			std::scoped_lock lock(g_hitLock);
+			hits.swap(g_newHits);
+		}
+		g_hits.Tick();
+		if (!player || (!g_ignition.inCombat && player->IsInCombat())) {
+			g_hold = {};
+			g_hits = {};
+			return;
+		}
+		for (const auto& [id, weapon] : hits) {
+			const auto body = std::ranges::find_if(a_dead, [&](const auto& a) { return a->GetFormID() == id; });
+			if (body == a_dead.end() || IsBurning(**body)) continue;
+			for (const bool left : { false, true }) {
+				const auto* entry = player->GetEquippedEntryData(left);
+				const auto* held = entry && entry->object && entry->object->GetFormID() == weapon ? entry->object->As<RE::TESObjectWEAP>() : nullptr;
+				if (!held || !(IsFire(entry->GetEnchantment()) || IsFire(held->formEnchanting))) continue;
+				if (g_hits.Add(id, g_ignition.hits)) Light(**body, cremation::Source::weapon, g_ignition.weaponSeconds);
+				break;
+			}
+		}
+
+		const auto  source = HeldFire(*player);
+		const auto* camera = RE::PlayerCamera::GetSingleton();
+		RE::Actor*  target = nullptr;
+		if (source != cremation::Source::none && camera && camera->cameraRoot) {
+			const auto& eye = camera->cameraRoot->world;
+			const float reach = source == cremation::Source::torch ? 190.f : 500.f;
+			float       best = 60.f;
+			for (const auto& actor : a_dead) {
+				if (IsBurning(*actor)) continue;
+				const auto* spine = actor->GetNodeByName("NPC Spine1 [Spn1]");
+				const auto  ref = actor->GetPosition();
+				for (const auto& point : { ref, spine ? spine->world.translate : ref }) {
+					if (point.GetDistance(player->GetPosition()) > reach) continue;
+					const auto  d = point - eye.translate;
+					const float miss = cremation::RayMiss(d.x, d.y, d.z, eye.rotate.entry[0][1], eye.rotate.entry[1][1], eye.rotate.entry[2][1]);
+					if (miss >= 0.f && miss < best) { best = miss; target = actor.get(); }
+				}
+			}
+			bool unused = false;
+			if (target && !player->HasLineOfSight(target, unused)) target = nullptr;
+		}
+		const auto id = target ? target->GetFormID() : 0;
+		if (id && (id != g_hold.body || source != g_hold.source))
+			SKSE::log::info("holding {} on [{:08X}]", cremation::SourceName(source), id);
+		if (g_hold.Feed(id, source, g_ignition.hold))
+			Light(*target, source, source == cremation::Source::torch ? g_ignition.torchSeconds : g_ignition.spellSeconds);
+	}
+
+	class HitSink final : public RE::BSTEventSink<RE::TESHitEvent>
+	{
+	public:
+		RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent* a_event, RE::BSTEventSource<RE::TESHitEvent>*) override
+		{
+			if (a_event && a_event->target && a_event->cause && a_event->cause->IsPlayerRef()) {
+				const auto* body = a_event->target->As<RE::Actor>();
+				if (body && body->IsDead()) {
+					std::scoped_lock lock(g_hitLock);
+					if (g_newHits.size() < 32) g_newHits.emplace_back(body->GetFormID(), a_event->source);
+				}
+			}
+			return RE::BSEventNotifyControl::kContinue;
+		}
+	};
 
 	// Runs every 0.1 s while a body burns, to place the pile before its model has loaded.
 	void PlacePiles()
@@ -459,6 +619,7 @@ namespace
 			if (std::none_of(fires.begin(), fires.begin() + known, [&](const Fire& f) { return std::hypot(f.pos.x - c.pos.x, f.pos.y - c.pos.y) < 150.f; }))
 				fires.push_back(c);
 
+		Ignite(dead);
 		std::unordered_set<RE::FormID> onFire;
 		std::unordered_set<RE::FormID> nearFire;
 		for (const auto& actor : dead) {
@@ -479,10 +640,13 @@ namespace
 				const bool  in = flat <= f.rule->radius * f.scale && d.z >= f.rule->low * f.scale && d.z <= f.rule->high * f.scale;
 				if (!best || (in && !inside) || (in == inside && flat < bestFlat)) { best = &f; bestFlat = flat; inside = in; c = point; }
 			}
-			if (!best) continue;
-			const auto where = std::format("{} [{:08X}] and {} [{:08X}], {:.0f} units away, height {:+.0f}",
+			const auto lit = g_lit.find(id);
+			const bool alight = lit != g_lit.end() && lit->second.handle == handle;
+			if (!best && !alight) continue;
+			const auto where = !best ? std::format("{} [{:08X}] alight", actor->GetName(), id) :
+				std::format("{} [{:08X}] and {} [{:08X}], {:.0f} units away, height {:+.0f}",
 				actor->GetName(), id, best->rule->model, best->ref, bestFlat, c.z - best->pos.z);
-			if (!inside) {
+			if (!inside && !alight) {
 				if (bestFlat < 300.f) {
 					nearFire.insert(id);
 					if (!g_near.contains(id)) SKSE::log::info("near, not on fire: {}", where);
@@ -497,8 +661,8 @@ namespace
 				b.handle = handle;
 			}
 			const bool entered = b.fire == 0;
-			if (entered && !b.reported) SKSE::log::info("on fire: {}", where);
-			b.fire = best->ref;
+			if (entered && !b.reported && inside) SKSE::log::info("on fire: {}", where);
+			b.fire = inside ? best->ref : id;
 			const auto kept = Kept(actor.get());
 			if (!kept.empty() || !g_pile || !g_flames) {
 				StopEffects(b.effects, ObjectHandle(handle));
@@ -507,6 +671,7 @@ namespace
 				b.fire = 0;
 				b.reported = true;
 				b.protectedBody = true;
+				g_lit.erase(id);
 				continue;
 			}
 			if (b.protectedBody) {
@@ -515,8 +680,9 @@ namespace
 			}
 			if (b.reported) continue;
 			const int missed = b.heat.away;
-			const int  delay = best->rule->seconds >= 0 ? best->rule->seconds : g_seconds;
-			const auto phase = b.heat.Contact(delay);
+			int delay = !inside ? lit->second.seconds : best->rule->seconds >= 0 ? best->rule->seconds : g_seconds;
+			if (inside && alight) delay = std::min(delay, lit->second.seconds);
+			const auto phase = b.heat.Contact(delay, alight);
 			if (missed)
 				SKSE::log::info("resumed [{:08X}] at {} s after {} missed scans", id, b.heat.seconds, missed);
 			if (phase == Phase::engulf) {
@@ -524,7 +690,9 @@ namespace
 				if (g_dryRun) {
 					Tell(std::format("{} would burn now.", actor->GetName()));
 				} else if (Burn(actor.get())) {
-					auto p = PlanPile(actor.get(), *best);
+					// Without a fire under it, the pile stays where the body lies.
+					auto p = inside ? PlanPile(actor.get(), *best) : Pile{ handle, {}, ref, false };
+					g_lit.erase(id);
 					SetPhase(b.effects, *actor, Phase::engulf, g_burnSeconds);
 					p.effects = std::exchange(b.effects, {});
 					g_piles.push_back(std::move(p));
@@ -533,6 +701,7 @@ namespace
 					SKSE::log::info("  [{:08X}] sent to the script", id);
 					g_bodies.erase(id);  // The pending pile now owns this body and its effects.
 				} else {
+					g_lit.erase(id);
 					StopEffects(b.effects, ObjectHandle(handle));
 					SKSE::log::error("[{:08X}] could not call the BodyToAsh script", id);
 				}
@@ -561,6 +730,8 @@ namespace
 			SKSE::log::info("left the fire or unloaded: [{:08X}] after {} s", p.first, seconds);
 			return true;
 		});
+		// A lit body that left the loaded area goes out.
+		std::erase_if(g_lit, [&](const auto& l) { return !onFire.contains(l.first); });
 		g_near.swap(nearFire);
 
 		static std::size_t lastFires = 0, lastDead = 0, lastActive = 0;
@@ -610,6 +781,13 @@ namespace
 			StopEffects(p.effects, p.placed ? p.placed : ObjectHandle(p.body));
 		}
 		g_bodies.clear();
+		g_lit.clear();
+		g_hold = {};
+		g_hits = {};
+		{
+			std::scoped_lock lock(g_hitLock);
+			g_newHits.clear();
+		}
 		g_near.clear();
 		g_piles.clear();
 		g_restoredPiles.clear();
@@ -661,6 +839,12 @@ namespace
 		}
 		SKSE::log::info("timings: heat {} burn {} cool {} quality {} dry {} audio {} limit {}",
 			g_seconds, g_burnSeconds, g_visuals.coolingSeconds, g_visuals.quality, g_dryRun, g_audio, kMaxSounds);
+		SKSE::log::info("ignition: torch {} spells {} weapons {} in combat {} hold {} s", g_ignition.torch, g_ignition.spells,
+			g_ignition.weapons, g_ignition.inCombat, g_ignition.hold);
+		if (g_ignition.weapons) {
+			static HitSink sink;
+			if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) events->AddEventSink(&sink);
+		}
 		// No hooks: SKSE runs one scan a second on the main thread, and places piles in between. Never more than one task waiting.
 		std::thread([] {
 			unsigned ticks = 0;

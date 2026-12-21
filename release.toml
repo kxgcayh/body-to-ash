@@ -1,6 +1,6 @@
 name = "BodyToAsh"
 display_name = "Body to Ash"
-version = "0.2.4"
+version = "0.3.0"
 description = "Drag a dead body onto a fire and it burns to an ash pile. The loot stays in the ash."
 
 # archive path = source path; build/ is written by ./build.sh
@@ -11,10 +11,12 @@ description = "Drag a dead body onto a fire and it burns to an ash pile. The loo
 "SKSE/Plugins/BodyToAsh-THIRD-PARTY.txt" = "licenses/BodyToAsh-THIRD-PARTY.txt"
 "Scripts/BodyToAsh.pex" = "build/pex/BodyToAsh.pex"
 "Source/Scripts/BodyToAsh.psc" = "papyrus/BodyToAsh.psc"
+"BodyToAsh.esp" = "build/BodyToAsh.esp"
+"Sound/fx/BodyToAsh/CremationLoop.wav" = "build/Sound/fx/BodyToAsh/CremationLoop.wav"
+"Sound/fx/BodyToAsh/AshCollapse.wav" = "build/Sound/fx/BodyToAsh/AshCollapse.wav"
 
 [nexus]
 mod_id = 203352
-file_id = 857885   # 0.2.4
 category = "main"
 mod_category = 24  # Gameplay
 

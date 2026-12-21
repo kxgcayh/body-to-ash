@@ -1,8 +1,9 @@
 Body to Ash: licence
 
 The source code of Body to Ash is MIT, see the first licence below. BodyToAsh.dll also contains CommonLibSSE-NG v15.5.0,
-which is GPL-3.0-or-later with the exceptions below, so the DLL is distributed under GPL-3.0. The source code is a separate
-download on the mod page. CommonLibSSE-NG source: https://github.com/alandtse/CommonLibSSE-NG/tree/v15.5.0
+which is GPL-3.0-or-later with the exceptions below, so the DLL is distributed under GPL-3.0.
+Body to Ash source: https://github.com/kxgcayh/body-to-ash
+CommonLibSSE-NG source: https://github.com/alandtse/CommonLibSSE-NG/tree/v15.5.0
 
 ==== Body to Ash source code: MIT ====
 

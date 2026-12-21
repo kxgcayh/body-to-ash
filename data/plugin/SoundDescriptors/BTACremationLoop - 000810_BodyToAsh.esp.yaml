@@ -1,0 +1,15 @@
+FormKey: 000810:BodyToAsh.esp
+VersionControl: 2582787
+EditorID: BTACremationLoop
+FormVersion: 40
+Version2: 12
+Type: Standard
+Category: 09F254:Skyrim.esm
+SoundFiles:
+- fx\BodyToAsh\CremationLoop.wav
+OutputModel: 000811:BodyToAsh.esp
+LoopAndRumble:
+  Unknown: 1
+  Loop: Loop
+Priority: 128
+StaticAttenuation: 3

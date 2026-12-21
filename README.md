@@ -1,22 +1,22 @@
 # Body to Ash
 
-**Version 0.2.4**
+**Development version 0.3.0**
 
 Download: [Body to Ash on Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/203352)
 
-Drag a dead body onto a fire and it burns to ash. After about 10 seconds on the fire the body goes up in flames, then leaves an ash pile on the ground beside the fire. The loot stays in the ash pile.
+Drag a dead body onto a fire and it begins to smoke. Flames build as it heats, then engulf the body and leave a cooling ash pile beside the fire. The body's original inventory is available through the pile as soon as it appears.
 
-No plugin (`.esp`), so it takes no load order slot.
+`BodyToAsh.esp` is a light plugin that supplies the new effects and sounds. With the ESP disabled, the DLL still uses the original burn and ash pile if the required vanilla records are available.
 
 ## Requirements
 
-- Skyrim 1.7.104, the only version it is built for and tested on
+- Skyrim 1.7.104
 - [SKSE64](https://skse.silverlock.org/) for that version
 - [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
 
 ### Supported optional mods
 
-- [Floating Ash Pile Fix](https://www.nexusmods.com/skyrimspecialedition/mods/63434): its ash pile meshes are used if installed. Tested together.
+- [Floating Ash Pile Fix](https://www.nexusmods.com/skyrimspecialedition/mods/63434) supplies the ash pile meshes when installed. The original placement was tested with it in 0.2.4. The new cooling effects still need testing.
 
 ## The Problem
 
@@ -25,9 +25,10 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 ## What the Mod Does
 
 1. Once a second, an SKSE plugin looks for dead bodies that lie on a fire near you.
-2. A body that stays there for 10 seconds starts to burn. If it rolls off for less than about 3 seconds, the count goes on.
-3. After 4 seconds of flames it turns into the game's own ash pile, with the same steps the game uses for its disintegration effects.
+2. The body smokes on contact, catches fire at about 2 seconds and burns more strongly at about 5 seconds. The timer pauses off the fire. Heat resumes within the roughly three-second grace period.
+3. Around 10 seconds the body is engulfed. After 4 more seconds it turns into the game's own ash pile, using the vanilla disintegration sequence.
 4. The pile is made half the vanilla size and put on the ground beside the fire, on the side facing you. More bodies get their own places around the fire.
+5. Once its model loads, the pile cools for 10 seconds by default. Loot is available during cooling.
 
 **Fires that count:** campfires (normal and giant), burning fireplace wood, the common open fire effects, blacksmith forges, and the fire of the Lunar Forge, where the pile stays on the coals. Other fires can be added in the INI by model name.
 
@@ -48,6 +49,16 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 | `DryRun` | 0 | 1 burns nothing and only writes to the log |
 | `ForgeAhead` | 167 | how far the coals of a forge lie ahead of the place where the smith stands |
 | `ScanRadius` | 2500 | how far from you fires and bodies are checked, in game units |
+| `Visuals.ProgressiveBurning` | 1 | effects during heating and the onset of engulfment |
+| `Visuals.Smoke` | 1 | smoke during heating |
+| `Visuals.Embers` | 1 | sparks, flare and cooling embers at high quality |
+| `Visuals.AshGlow` | 1 | glow on cooling ash at medium or high quality |
+| `Visuals.AshCoolingSeconds` | 10 | cooling duration in seconds |
+| `Visuals.VisualQuality` | 2 | 0 for basic flames and smoke, 1 for progressive flames and cooling, 2 for sparks and embers |
+| `Audio.Enabled` | 1 | spatial fire and collapse sounds |
+| `Audio.Volume` | 0.75 | relative sound level, from 0 to 1 |
+
+`Visuals.Charring` is reserved pending testing across skin, armor and creature meshes.
 
 The `[Fires]` section lists each fire with its size and the distance of the ash pile.
 
@@ -65,7 +76,7 @@ See `BUILDING.md`.
 
 ## Verification Status
 
-Tested in game on Skyrim 1.7.104 with versions 0.2.0 to 0.2.4. Version 0.2.4 was tested at Alvor's forge.
+Version 0.3.0 is awaiting in-game verification. Versions 0.2.0 to 0.2.4 were tested on Skyrim 1.7.104.
 
 - Campfire: two bodies burned one after the other, each with its own ash pile beside the fire.
 - Lunar Forge: bodies burned, and gold was taken from an ash pile.

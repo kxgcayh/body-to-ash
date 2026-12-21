@@ -1,0 +1,16 @@
+FormKey: 000811:BodyToAsh.esp
+VersionControl: 2582794
+EditorID: BTANearbyFire3D
+FormVersion: 40
+Version2: 5
+Data:
+  Flags:
+  - AttenuatesWithDistance
+  ReverbSendPercent: 0.11764705882352941
+Type: UsesHrtf
+Attenuation:
+  Unknown: 16424320
+  MinDistance: 150
+  MaxDistance: 1800
+  Curve: 0x6432140500
+  Unknown2: 0x000000

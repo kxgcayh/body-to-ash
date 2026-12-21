@@ -1,0 +1,11 @@
+ModKey: BodyToAsh.esp
+GameRelease: SkyrimSE
+ModHeader:
+  Flags:
+  - Small
+  Stats:
+    Version: 1.7
+  Author: kxgcayh
+  Description: Body to Ash cremation effects and spatial audio
+  MasterReferences:
+  - Master: Skyrim.esm

@@ -1,6 +1,6 @@
 # Body to Ash
 
-**Development version 0.3.0**
+**Development version 0.4.0**
 
 Download: [Body to Ash on Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/203352)
 
@@ -54,10 +54,10 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 | `LogScans` | 0 | 1 logs each scan and pile update separately, including active sound counts during placement and cooling |
 | `Visuals.ProgressiveBurning` | 1 | effects during heating and the onset of engulfment |
 | `Visuals.Smoke` | 1 | smoke during heating |
-| `Visuals.Embers` | 1 | sparks, flare and cooling embers at high quality |
+| `Visuals.Embers` | 1 | sparks and a flare at high quality |
 | `Visuals.AshGlow` | 1 | glow on cooling ash at medium or high quality |
 | `Visuals.AshCoolingSeconds` | 10 | cooling duration in seconds |
-| `Visuals.VisualQuality` | 2 | 0 for basic flames and smoke, 1 for progressive flames and cooling, 2 for sparks and embers |
+| `Visuals.VisualQuality` | 2 | 0 for basic flames and smoke, 1 for progressive flames and cooling, 2 for sparks and a flare |
 | `Audio.Enabled` | 1 | spatial fire and collapse sounds |
 | `Visuals.FullEffectBodies` | 5 | bodies burning at once with every effect, further ones burn without smoke and embers |
 | `Ignition.Torch`, `Ignition.FireSpells` | 1 | setting bodies alight with a raised torch or a continuous fire spell |
@@ -85,24 +85,37 @@ See `BUILDING.md`.
 
 ## Verification Status
 
-**An earlier 0.3.0 build passed the standard campfire test** at Redoran's Retreat on Skyrim 1.7.104. Two bandits burned in separate runs. Each produced one ash pile about 14.5 seconds after contact. The player confirmed progressive flames, smoke, fire sounds, visible cooling and normal looting through the pile.
+All results are from Skyrim 1.7.104. Version 0.4.0 is still in development.
 
-The 0.4.0 development build gives giant campfires and forges their own heating times. This has offline tests only.
+**Tested in game with 0.4.0 development builds:**
 
-The current development build also adds smoldering and changes how it chooses positions for multiple piles. Offline tests cover the heating timers, interruptions, quality settings, sound limit and placement choices. These changes still need an in-game check.
+| Fire | Ash pile appears after |
+|---|---|
+| Fireplace | 14.4 seconds |
+| Giant campfire | 10.4 seconds |
+| Riverwood forge and Lunar Forge | 8.3 seconds |
+| Raised torch | 20.6 seconds after the body lights |
+| Flames spell | 15.6 seconds after the body lights |
 
-The first inventory comparison showed a mismatch between the counts before repositioning the corpse and after cooling. The cause remains unresolved. On the second run, all ten inventory entries matched from shortly after repositioning through the end of cooling. Separate checks for looting during and after cooling are still pending.
+- Seven bodies burned at once on a giant campfire. Each left its own pile and kept its inventory. The frame rate went from about 40 to no lower than 38.
+- Taking the fire away while a body heats stops the burn, and bringing it back in time resumes it.
+- Saving and reloading during a burn, leaving the area while a pile cools and looting a cooling pile all worked.
+- A body beside a fire, a living character in a fire, a unique character and an essential character were left alone.
+- A torch held too briefly, a Firebolt, a torch in combat and a body in water did not start a burn.
+- Flames, smoke, sparks and the flare show on the body. Smoke and sparks are faint in full daylight.
 
-Earlier tests on Skyrim 1.7.104 covered versions 0.2.0 through 0.2.4.
+**Tested with earlier versions:**
 
-- Campfire: two bodies burned one after the other, each with its own ash pile beside the fire.
-- Lunar Forge: bodies burned, and gold was taken from an ash pile.
-- Alvor's forge in Riverwood: a body burned, the ash pile lay on the ground beside the forge, and its gold was taken.
-- Sleeping Giant Inn in Riverwood: bodies burned, with the ash pile on the floor beside the fire.
-- A body lying beside a campfire was left alone.
-- No script errors. A scan took 0.03 to 2.8 ms, once a second.
+- Campfire: two bodies burned in separate runs with 0.3.0, with the pile about 14.5 seconds after contact.
+- Alvor's forge, the Lunar Forge and the Sleeping Giant Inn fireplace: bodies burned with 0.2.x, with the pile in a sensible place.
 
-Not tested yet: other forges, giant campfires and fireplaces, two bodies burning at the same moment, removing the mod from a running save, a dragon dying on a fire.
+**Not tested yet:**
+
+- The glow on cooling ash in a complete burn with the current build. It showed correctly when played by itself.
+- Dragging a body on and off a fire by hand with 0.4.0, and checking the player's inventory for duplicate loot.
+- Dry run, lower quality levels, sound switched off, custom times, an INI from 0.2.4 and running without `BodyToAsh.esp`.
+- Running without Floating Ash Pile Fix.
+- Dragons, bodies protected by a quest, and removing the mod from a running save.
 
 ## Credits and Permissions
 

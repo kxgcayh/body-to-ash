@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <string_view>
+#include <system_error>
 
 namespace cremation
 {
@@ -29,6 +32,16 @@ namespace cremation
 	constexpr float StartVolume(unsigned playing, float volume, float gain)
 	{
 		return playing < kMaxSounds ? volume * gain / kMaxSounds : 0.f;
+	}
+
+	// "6s" in a fire rule: whole seconds of heating at that fire. -1 when the text is anything else.
+	inline int HeatOption(std::string_view text)
+	{
+		int value{};
+		const auto* end = text.data() + text.size();
+		const auto  result = std::from_chars(text.data(), end, value);
+		if (result.ec != std::errc{} || result.ptr + 1 != end || *result.ptr != 's' || value < 0) return -1;
+		return std::min(value, 86400);
 	}
 
 	struct Heating {

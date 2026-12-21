@@ -26,7 +26,7 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 
 1. Once a second, an SKSE plugin looks for dead bodies that lie on a fire near you.
 2. The body smokes on contact, catches fire at about 2 seconds and burns more strongly at about 5 seconds. If it rolls off, heating pauses and the crackling stops. Smoke fades, with a few lingering embers on high quality if the body had caught fire. Returning before the third missed one-second scan resumes the same heating phase. After three misses, heating starts over on the next contact.
-3. Around 10 seconds the body is engulfed. Moving it away at this point cannot interrupt cremation. After 4 more seconds it turns into the game's own ash pile, using the vanilla disintegration sequence.
+3. Around 10 seconds the body is engulfed. Giant campfires take 6 seconds and forges 4, with the earlier stages shortened to match. Moving it away at this point cannot interrupt cremation. After 4 more seconds it turns into the game's own ash pile, using the vanilla disintegration sequence.
 4. The pile is half the vanilla size by default. The mod tries the ground on your side of the fire first, then checks other positions around the fire to avoid obstacles and recent piles.
 5. Once its model loads, the pile cools for 10 seconds by default. Loot is available during cooling.
 
@@ -61,7 +61,7 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 
 `Visuals.Charring` is reserved pending testing across skin, armor and creature meshes.
 
-The `[Fires]` section lists each fire with its size and the distance of the ash pile.
+The `[Fires]` section lists each fire with its size and the distance of the ash pile. A time such as `6s` at the end of a line sets how long a body must lie on that fire. Fires without one use `Seconds`.
 
 If a body does not burn, see `Documents/My Games/Skyrim Special Edition/SKSE/BodyToAsh.log`. It names the body, its distance to the fire and the reason it was kept.
 
@@ -79,7 +79,9 @@ See `BUILDING.md`.
 
 **An earlier 0.3.0 build passed the standard campfire test** at Redoran's Retreat on Skyrim 1.7.104. Two bandits burned in separate runs. Each produced one ash pile about 14.5 seconds after contact. The player confirmed progressive flames, smoke, fire sounds, visible cooling and normal looting through the pile.
 
-The current development build adds smoldering and changes how it chooses positions for multiple piles. Offline tests cover the heating timers, interruptions, quality settings, sound limit and placement choices. These changes still need an in-game check.
+The 0.4.0 development build gives giant campfires and forges their own heating times. This has offline tests only.
+
+The current development build also adds smoldering and changes how it chooses positions for multiple piles. Offline tests cover the heating timers, interruptions, quality settings, sound limit and placement choices. These changes still need an in-game check.
 
 The first inventory comparison showed a mismatch between the counts before repositioning the corpse and after cooling. The cause remains unresolved. On the second run, all ten inventory entries matched from shortly after repositioning through the end of cooling. Separate checks for looting during and after cooling are still pending.
 

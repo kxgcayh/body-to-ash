@@ -16,7 +16,7 @@
 
 namespace
 {
-	struct Rule { std::string model; float radius{}, low{}, high{}, pile{}; bool forge{}; };
+	struct Rule { std::string model; float radius{}, low{}, high{}, pile{}; bool forge{}; int seconds = -1; };
 	using Clock = std::chrono::steady_clock;
 	using cremation::Phase;
 	using cremation::Shader;
@@ -144,12 +144,21 @@ namespace
 				if (key == "enabled") g_audio = Number(v[0], 1.f) != 0.f;
 				if (key == "volume") g_volume = std::clamp(Number(v[0], 0.75f), 0.f, 1.f);
 			} else if (section == "[fires]" && v.size() >= 4) {
-				g_rules.push_back({ key, Number(v[0], 0.f), Number(v[1], 0.f), Number(v[2], 0.f), Number(v[3], 0.f), v.size() > 4 && Lower(v[4]) == "forge" });
+				Rule rule{ key, Number(v[0], 0.f), Number(v[1], 0.f), Number(v[2], 0.f), Number(v[3], 0.f) };
+				for (std::size_t i = 4; i < v.size(); ++i) {
+					const auto option = Lower(v[i]);
+					if (option == "forge") rule.forge = true;
+					else if (const int seconds = cremation::HeatOption(option); seconds >= 0) rule.seconds = seconds;
+					else if (!option.empty()) SKSE::log::warn("ignored option \"{}\" for {}", v[i], key);
+				}
+				g_rules.push_back(std::move(rule));
 			} else {
 				SKSE::log::warn("ignored line: {}", line);
 			}
 		}
 		SKSE::log::info("{} fire rules, {} seconds, scan radius {}", g_rules.size(), g_seconds, g_scanRadius);
+		for (const auto& r : g_rules)
+			if (r.seconds >= 0) SKSE::log::info("  {}: heat {} s", r.model, r.seconds);
 	}
 
 	const Rule* FindRule(const RE::TESBoundObject* a_base)
@@ -506,7 +515,8 @@ namespace
 			}
 			if (b.reported) continue;
 			const int missed = b.heat.away;
-			const auto phase = b.heat.Contact(g_seconds);
+			const int  delay = best->rule->seconds >= 0 ? best->rule->seconds : g_seconds;
+			const auto phase = b.heat.Contact(delay);
 			if (missed)
 				SKSE::log::info("resumed [{:08X}] at {} s after {} missed scans", id, b.heat.seconds, missed);
 			if (phase == Phase::engulf) {
@@ -527,7 +537,7 @@ namespace
 					SKSE::log::error("[{:08X}] could not call the BodyToAsh script", id);
 				}
 			} else {
-				SetPhase(b.effects, *actor, phase, static_cast<float>(g_seconds - b.heat.seconds + 2));
+				SetPhase(b.effects, *actor, phase, static_cast<float>(delay - b.heat.seconds + 2));
 			}
 		}
 		// Only an eligible corpse still in the scan can retain heat. The pile owns committed effects.
@@ -679,7 +689,7 @@ namespace
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse, { .logName = "BodyToAsh" });
-	SKSE::log::info("Body to Ash 0.3.0");
+	SKSE::log::info("Body to Ash 0.4.0");
 	auto* serialization = SKSE::GetSerializationInterface();
 	serialization->SetUniqueID(0x42544153);
 	serialization->SetSaveCallback(Save);
@@ -689,7 +699,7 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface*
 
 extern "C" __declspec(dllexport) constinit SKSE::PluginVersionData SKSEPlugin_Version = []() noexcept {
 	SKSE::PluginVersionData v;
-	v.PluginVersion({ 0, 3, 0, 0 });
+	v.PluginVersion({ 0, 4, 0, 0 });
 	v.PluginName("BodyToAsh");
 	v.AuthorName("kxgcayh");
 	v.UsesAddressLibrary();

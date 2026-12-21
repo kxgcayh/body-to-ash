@@ -1,6 +1,6 @@
 name = "BodyToAsh"
 display_name = "Body to Ash"
-version = "0.3.0"
+version = "0.4.0"
 description = "Drag a dead body onto a fire and it burns to an ash pile. The loot stays in the ash."
 
 # archive path = source path; build/ is written by ./build.sh

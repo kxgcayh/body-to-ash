@@ -4,6 +4,7 @@ inputs/
 backups/
 releases/
 docs/
+/selftest/
 NOTES.md
 .DS_Store
 *.zip

@@ -16,7 +16,7 @@ Drag a dead body onto a fire and it begins to smoke. Flames build as it heats, t
 
 ### Supported optional mods
 
-- [Floating Ash Pile Fix](https://www.nexusmods.com/skyrimspecialedition/mods/63434) supplies the ash pile meshes when installed. The original placement was tested with it in 0.2.4. The new cooling effects still need testing.
+- [Floating Ash Pile Fix](https://www.nexusmods.com/skyrimspecialedition/mods/63434) supplies the ash pile meshes when installed. The original placement was tested with it in 0.2.4. A comparison of cooling with and without the mesh replacement is pending.
 
 ## The Problem
 
@@ -76,7 +76,11 @@ See `BUILDING.md`.
 
 ## Verification Status
 
-Version 0.3.0 is awaiting in-game verification. Versions 0.2.0 to 0.2.4 were tested on Skyrim 1.7.104.
+**Version 0.3.0 passed the standard campfire test** at Redoran's Retreat on Skyrim 1.7.104. Two bandits burned in separate runs. Each produced one ash pile about 14.5 seconds after contact. The player confirmed progressive flames, smoke, fire sounds, visible cooling and normal looting through the pile.
+
+The first inventory comparison showed a mismatch between the counts before repositioning the corpse and after cooling. The cause remains unresolved. On the second run, all ten inventory entries matched from shortly after repositioning through the end of cooling. Separate checks for looting during and after cooling are still pending.
+
+Earlier tests on Skyrim 1.7.104 covered versions 0.2.0 through 0.2.4.
 
 - Campfire: two bodies burned one after the other, each with its own ash pile beside the fire.
 - Lunar Forge: bodies burned, and gold was taken from an ash pile.

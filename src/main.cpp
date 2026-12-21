@@ -1,6 +1,7 @@
 // Body to Ash: a dead body that lies on a fire long enough burns to an ash pile.
 #include "RE/Skyrim.h"
 #include "SKSE/SKSE.h"
+#include "Cremation.h"
 
 #include <atomic>
 #include <charconv>
@@ -17,8 +18,8 @@ namespace
 {
 	struct Rule { std::string model; float radius{}, low{}, high{}, pile{}; bool forge{}; };
 	using Clock = std::chrono::steady_clock;
-	enum class Phase { off, heat, kindle, burn, engulf, cool };
-	enum class Shader : std::size_t { smoke, kindling, flames, sparks, glow, embers, flare, count };
+	using cremation::Phase;
+	using cremation::Shader;
 	constexpr std::size_t kShaderCount = static_cast<std::size_t>(Shader::count);
 	constexpr std::string_view kPlugin = "BodyToAsh.esp";
 	constexpr std::array<RE::FormID, kShaderCount> kShaderIDs{ 0x800, 0x801, 0x802, 0x803, 0x804, 0x805, 0x806 };
@@ -46,8 +47,7 @@ namespace
 	struct Body {
 		RE::ActorHandle handle;
 		RE::FormID fire = 0;
-		int seconds = 0;
-		int away = 0;
+		cremation::Heating heat;
 		bool reported = false;
 		bool protectedBody = false;
 		Effects effects;
@@ -62,12 +62,8 @@ namespace
 	bool                                g_dryRun = false;
 	float                               g_pileScale = 0.5f;
 	float                               g_forgeAhead = 167.f;
-	bool                                g_progressive = true;
-	bool                                g_smoke = true;
-	bool                                g_embers = true;
-	bool                                g_ashGlow = true;
-	float                               g_coolingSeconds = 10.f;
-	int                                 g_quality = 2;
+	cremation::Visuals                  g_visuals;
+	bool                                g_logScans = false;
 	bool                                g_audio = true;
 	float                               g_volume = 0.75f;
 	std::array<RE::TESEffectShader*, kShaderCount> g_shaders{};
@@ -77,7 +73,7 @@ namespace
 	std::vector<Pile>                   g_piles;       // main thread only
 	std::vector<SavedPile>              g_restoredPiles;
 	std::atomic_bool                    g_placing = false;
-	std::unordered_map<RE::FormID, int> g_perFire;     // piles already put around each fire
+	std::unordered_map<RE::FormID, cremation::PileSpots> g_perFire;
 	RE::TESObjectACTI*                  g_pile = nullptr;
 	RE::TESEffectShader*                g_flames = nullptr;
 	std::unordered_map<RE::FormID, Body> g_bodies;      // on a fire now
@@ -86,7 +82,7 @@ namespace
 	bool                                g_loading = false;
 	bool                                g_clearLoadedEffects = false;
 	unsigned                            g_playingSounds = 0;
-	constexpr unsigned                  kMaxSounds = 3;
+	using cremation::kMaxSounds;
 
 	constexpr const char* kIni = "Data/SKSE/Plugins/BodyToAsh.ini";
 
@@ -134,15 +130,16 @@ namespace
 				if (key == "pilescale") g_pileScale = std::clamp(Number(v[0], 0.5f), 0.1f, 2.f);
 				if (key == "forgeahead") g_forgeAhead = Number(v[0], 167.f);
 				if (key == "dryrun") g_dryRun = v[0] != "0";
+				if (key == "logscans") g_logScans = Number(v[0], 0.f) != 0.f;
 				if (key == "messages") g_messages = v[0] != "0";
 			} else if (section == "[visuals]") {
-				if (key == "progressiveburning") g_progressive = Number(v[0], 1.f) != 0.f;
-				if (key == "smoke") g_smoke = Number(v[0], 1.f) != 0.f;
+				if (key == "progressiveburning") g_visuals.progressive = Number(v[0], 1.f) != 0.f;
+				if (key == "smoke") g_visuals.smoke = Number(v[0], 1.f) != 0.f;
 				if (key == "charring" && Number(v[0], 0.f) != 0.f) SKSE::log::warn("Charring is disabled in this build");
-				if (key == "embers") g_embers = Number(v[0], 1.f) != 0.f;
-				if (key == "ashglow") g_ashGlow = Number(v[0], 1.f) != 0.f;
-				if (key == "ashcoolingseconds") g_coolingSeconds = std::clamp(Number(v[0], 10.f), 0.f, 600.f);
-				if (key == "visualquality") g_quality = static_cast<int>(std::clamp(Number(v[0], 2.f), 0.f, 2.f));
+				if (key == "embers") g_visuals.embers = Number(v[0], 1.f) != 0.f;
+				if (key == "ashglow") g_visuals.glow = Number(v[0], 1.f) != 0.f;
+				if (key == "ashcoolingseconds") g_visuals.coolingSeconds = std::clamp(Number(v[0], 10.f), 0.f, 600.f);
+				if (key == "visualquality") g_visuals.quality = static_cast<int>(std::clamp(Number(v[0], 2.f), 0.f, 2.f));
 			} else if (section == "[audio]") {
 				if (key == "enabled") g_audio = Number(v[0], 1.f) != 0.f;
 				if (key == "volume") g_volume = std::clamp(Number(v[0], 0.75f), 0.f, 1.f);
@@ -245,9 +242,8 @@ namespace
 		RE::BGSSoundDescriptorForm* a_descriptor, float a_gain)
 	{
 		auto* audio = RE::BSAudioManager::GetSingleton();
-		const float volume = g_volume * a_gain / kMaxSounds;
-		if (!audio || !g_hasEffects || !g_audio || g_dryRun || !a_descriptor ||
-			volume <= 0.f || g_playingSounds >= kMaxSounds) return;
+		const float volume = cremation::StartVolume(g_playingSounds, g_volume, a_gain);
+		if (!audio || !g_hasEffects || !g_audio || g_dryRun || !a_descriptor || volume <= 0.f) return;
 		RE::BSSoundHandle sound;
 		if (!audio->GetSoundHandle(sound, a_descriptor) || !sound.IsValid()) return;
 		sound.SetPosition(a_target.GetPosition());
@@ -268,54 +264,20 @@ namespace
 		a_fx = {};
 	}
 
-	float PhaseVolume(Phase a_phase)
-	{
-		switch (a_phase) {
-		case Phase::heat: return 0.15f;
-		case Phase::kindle: return 0.32f;
-		case Phase::burn: return 0.58f;
-		case Phase::engulf: return 0.90f;
-		case Phase::cool: return 0.24f;
-		default: return 0.f;
-		}
-	}
 
 	void SetPhase(Effects& a_fx, RE::TESObjectREFR& a_target, Phase a_phase, float a_duration)
 	{
 		if (!g_hasEffects || g_dryRun || a_fx.phase == a_phase) return;
 		// Keep one spatial loop across body phases, and remove only shaders owned by our ESP.
+		const auto previous = a_fx.phase;
 		if (a_fx.shader) StopShaders(a_target.GetHandle());
 		a_fx.shader = false;
 		a_fx.phase = a_phase;
-		const auto apply = [&](Shader id, float duration) {
-			if (!g_progressive && a_phase != Phase::cool) return;
+		if (a_phase == Phase::smolder) StopSound(a_fx.sound);
+		g_visuals.Play(previous, a_phase, a_duration, [&](Shader id, float duration) {
 			auto* shader = g_shaders[static_cast<std::size_t>(id)];
 			if (shader && duration > 0.f && a_target.ApplyEffectShader(shader, duration)) a_fx.shader = true;
-		};
-		switch (a_phase) {
-		case Phase::heat:
-			if (g_smoke) apply(Shader::smoke, a_duration);
-			break;
-		case Phase::kindle:
-			apply(Shader::kindling, a_duration);
-			if (g_smoke && g_quality > 0) apply(Shader::smoke, a_duration);
-			if (g_embers && g_quality == 2) apply(Shader::sparks, 0.45f);
-			break;
-		case Phase::burn:
-			apply(g_quality == 0 ? Shader::kindling : Shader::flames, a_duration);
-			if (g_smoke && g_quality > 0) apply(Shader::smoke, a_duration);
-			if (g_embers && g_quality == 2) apply(Shader::sparks, a_duration);
-			break;
-		case Phase::engulf:
-			if (g_embers && g_quality == 2) apply(Shader::flare, std::min(a_duration, 1.25f));
-			break;
-		case Phase::cool:
-			if (g_smoke && g_quality == 2) apply(Shader::smoke, std::min(0.45f, a_duration));
-			if (g_ashGlow) apply(Shader::glow, a_duration);
-			if (g_embers && g_quality == 2) apply(Shader::embers, a_duration);
-			break;
-		default: break;
-		}
+		});
 		const float gain = PhaseVolume(a_phase);
 		if (HasSound(a_fx.sound)) a_fx.sound.SetVolume(g_volume * gain / kMaxSounds);
 		else StartSound(a_fx.sound, a_target, g_crackle, gain);
@@ -359,18 +321,12 @@ namespace
 	{
 		Pile p{ a_actor->GetHandle(), {}, a_fire.pos, a_fire.rule->pile > 0.f };
 		if (!p.move) return p;
-		static constexpr float side[] = { 35.f, -35.f, 85.f, -85.f, 135.f, -135.f, 180.f };
-		const auto  d = RE::PlayerCharacter::GetSingleton()->GetPosition() - a_fire.pos;
-		// Fire effects are often scaled up without being wider on the floor (1.92 in the Riverwood inn), so limit the scale here.
+		const auto d = RE::PlayerCharacter::GetSingleton()->GetPosition() - a_fire.pos;
+		// Large fire effects can have a much smaller footprint on the floor.
 		const float dist = a_fire.rule->pile * std::clamp(a_fire.scale, 0.5f, 1.3f);
-		const int   first = g_perFire[a_fire.ref]++;
-		for (int i = 0; i < static_cast<int>(std::size(side)); ++i) {
-			const float angle = std::atan2(d.y, d.x) + side[(first + i) % std::size(side)] * 0.0174533f;
-			p.pos = { a_fire.pos.x + std::cos(angle) * dist, a_fire.pos.y + std::sin(angle) * dist, a_fire.pos.z };
-			const float z = GroundAt(p.pos);
-			p.pos.z = z + 4.f;
-			if (std::abs(z - a_fire.pos.z) <= 40.f) break;  // otherwise a table or a wall: try the next place
-		}
+		const auto spot = g_perFire[a_fire.ref].Choose({ a_fire.pos.x, a_fire.pos.y, a_fire.pos.z },
+			std::atan2(d.y, d.x), dist, [](auto point) { return GroundAt({ point.x, point.y, point.z }); });
+		p.pos = { spot.x, spot.y, spot.z };
 		return p;
 	}
 
@@ -401,8 +357,8 @@ namespace
 				pile->SetAngle({ 0.f, 0.f, pile->GetAngleZ() });
 				pile->SetPosition(p.pos);
 			}
-			SKSE::log::info("ash pile [{:08X}] of {} at ({:.0f}, {:.0f}, {:.0f}), was ({:.0f}, {:.0f}, {:.0f}), model loaded: {}", pile->GetFormID(),
-				body->GetName(), pile->GetPositionX(), pile->GetPositionY(), pile->GetPositionZ(), was.x, was.y, was.z, pile->Is3DLoaded());
+			SKSE::log::info("ash pile [{:08X}] of {} [{:08X}] at ({:.0f}, {:.0f}, {:.0f}), was ({:.0f}, {:.0f}, {:.0f}), model loaded: {}", pile->GetFormID(),
+				body->GetName(), body->GetFormID(), pile->GetPositionX(), pile->GetPositionY(), pile->GetPositionZ(), was.x, was.y, was.z, pile->Is3DLoaded());
 			if (!g_hasEffects || g_dryRun) return true;
 			p.placed = pile->GetHandle();
 			p.tries = 0;
@@ -414,8 +370,8 @@ namespace
 			if (pile && !pile->IsDisabled() && !pile->IsDeleted()) {
 				if (!pile->Is3DLoaded() && p.effects.phase == Phase::off && ++p.tries <= 50) return false;
 				if (pile->Is3DLoaded() && p.effects.phase == Phase::off) {
-					const bool cool = g_quality > 0 && g_coolingSeconds > 0.f;
-					p.remaining = cool ? g_coolingSeconds : 0.f;
+					const bool cool = g_visuals.Cool();
+					p.remaining = cool ? g_visuals.coolingSeconds : 0.f;
 					p.lastUpdate = now;
 					StartSound(p.collapse, *pile, g_collapse, 0.85f);
 					if (cool) SetPhase(p.effects, *pile, Phase::cool, p.remaining);
@@ -428,11 +384,14 @@ namespace
 					if (HasSound(p.collapse) && !p.collapse.IsPlaying()) StopSound(p.collapse);
 					if (p.remaining > 0.f) {
 						if (p.effects.sound.IsValid()) {
-							p.effects.sound.SetVolume(g_volume * PhaseVolume(Phase::cool) / kMaxSounds * p.remaining / g_coolingSeconds);
+							p.effects.sound.SetVolume(g_volume * PhaseVolume(Phase::cool) / kMaxSounds * p.remaining / g_visuals.coolingSeconds);
 						}
 						return false;
 					}
 					if (HasSound(p.collapse) && p.remaining > -1.f) return false;
+					if (g_visuals.Cool()) SKSE::log::info("cooled [{:08X}]", pile->GetFormID());
+				} else {
+					SKSE::log::info("cooling skipped or interrupted [{:08X}]: model unavailable", pile->GetFormID());
 				}
 			}
 			StopSound(p.collapse);
@@ -440,6 +399,10 @@ namespace
 			return true;
 		});
 		g_placing = !g_piles.empty();
+		if (g_logScans) {
+			const auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - now).count();
+			SKSE::log::info("pile update: {} tracked, {} sounds, {} us", g_piles.size(), g_playingSounds, us);
+		}
 	}
 
 	void Scan()
@@ -517,7 +480,7 @@ namespace
 				}
 				continue;
 			}
-			onFire.insert(id);
+			if (!onFire.insert(id).second) continue;
 			auto& b = g_bodies[id];
 			if (b.handle != handle) {
 				StopEffects(b.effects, ObjectHandle(b.handle));
@@ -527,13 +490,11 @@ namespace
 			const bool entered = b.fire == 0;
 			if (entered && !b.reported) SKSE::log::info("on fire: {}", where);
 			b.fire = best->ref;
-			if (!entered && b.away == 0 && !b.reported) ++b.seconds;
-			b.away = 0;
 			const auto kept = Kept(actor.get());
 			if (!kept.empty() || !g_pile || !g_flames) {
 				StopEffects(b.effects, ObjectHandle(handle));
 				if (!b.reported && !kept.empty()) Tell(std::format("{} is kept ({}).", actor->GetName(), kept));
-				b.seconds = 0;
+				b.heat = {};
 				b.fire = 0;
 				b.reported = true;
 				b.protectedBody = true;
@@ -543,7 +504,12 @@ namespace
 				b.protectedBody = false;
 				b.reported = false;
 			}
-			if (b.seconds >= g_seconds && !b.reported) {
+			if (b.reported) continue;
+			const int missed = b.heat.away;
+			const auto phase = b.heat.Contact(g_seconds);
+			if (missed)
+				SKSE::log::info("resumed [{:08X}] at {} s after {} missed scans", id, b.heat.seconds, missed);
+			if (phase == Phase::engulf) {
 				b.reported = true;
 				if (g_dryRun) {
 					Tell(std::format("{} would burn now.", actor->GetName()));
@@ -555,30 +521,40 @@ namespace
 					g_placing = true;
 					Tell(std::format("{} burns.", actor->GetName()));
 					SKSE::log::info("  [{:08X}] sent to the script", id);
+					g_bodies.erase(id);  // The pending pile now owns this body and its effects.
 				} else {
 					StopEffects(b.effects, ObjectHandle(handle));
 					SKSE::log::error("[{:08X}] could not call the BodyToAsh script", id);
 				}
-			} else if (!b.reported) {
-				const float fraction = static_cast<float>(b.seconds) / g_seconds;
-				const auto phase = fraction >= 0.5f ? Phase::burn : fraction >= 0.2f ? Phase::kindle : Phase::heat;
-				SetPhase(b.effects, *actor, phase, static_cast<float>(g_seconds - b.seconds + 2));
+			} else {
+				SetPhase(b.effects, *actor, phase, static_cast<float>(g_seconds - b.heat.seconds + 2));
 			}
 		}
-		// A body that rolls off may roll back: forget it only after 3 seconds away.
+		// Only an eligible corpse still in the scan can retain heat. The pile owns committed effects.
 		std::erase_if(g_bodies, [&](auto& p) {
 			if (onFire.contains(p.first)) return false;
 			auto& b = p.second;
-			StopEffects(b.effects, ObjectHandle(b.handle));
 			const auto body = b.handle.get();
-			if (body && body->Is3DLoaded() && body->IsDead() && ++b.away < 3) return false;
-			SKSE::log::info("left the fire or unloaded: [{:08X}] after {} s", p.first, p.second.seconds);
+			const bool inRange = body && std::ranges::any_of(dead, [&](const auto& actor) {
+				return actor.get() == body.get();
+			});
+			const int seconds = b.heat.seconds;
+			if (inRange && !b.reported && Kept(body.get()).empty() && b.heat.Miss() == Phase::smolder) {
+				if (b.heat.away == 1) {
+					SKSE::log::info("paused [{:08X}] at {} s", p.first, seconds);
+					SetPhase(b.effects, *body, Phase::smolder, 0.f);
+				}
+				return false;
+			}
+			StopEffects(b.effects, ObjectHandle(b.handle));
+			if (b.reported) return true;
+			SKSE::log::info("left the fire or unloaded: [{:08X}] after {} s", p.first, seconds);
 			return true;
 		});
 		g_near.swap(nearFire);
 
 		static std::size_t lastFires = 0, lastDead = 0, lastActive = 0;
-		if (fires.size() != lastFires || dead.size() != lastDead || g_bodies.size() + g_piles.size() != lastActive) {
+		if (g_logScans || fires.size() != lastFires || dead.size() != lastDead || g_bodies.size() + g_piles.size() != lastActive) {
 			const auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
 			lastFires = fires.size();
 			lastDead = dead.size();
@@ -669,13 +645,22 @@ namespace
 		}
 		g_hasEffects = std::ranges::all_of(g_shaders, [](const auto* shader) { return shader != nullptr; });
 		if (!g_hasEffects) SKSE::log::warn("{} missing, disabled or incomplete; using 0.2.4 burn effects", kPlugin);
-		else if (g_audio && !g_crackle) SKSE::log::warn("{} sound descriptor missing; combustion audio disabled", kPlugin);
+		if (g_hasEffects && g_audio) {
+			if (!g_crackle) SKSE::log::warn("{} combustion sound unavailable", kPlugin);
+			if (!g_collapse) SKSE::log::warn("{} collapse sound unavailable", kPlugin);
+		}
+		SKSE::log::info("timings: heat {} burn {} cool {} quality {} dry {} audio {} limit {}",
+			g_seconds, g_burnSeconds, g_visuals.coolingSeconds, g_visuals.quality, g_dryRun, g_audio, kMaxSounds);
 		// No hooks: SKSE runs one scan a second on the main thread, and places piles in between. Never more than one task waiting.
 		std::thread([] {
-			for (unsigned tick = 1;; ++tick) {
+			unsigned ticks = 0;
+			for (;;) {
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
-				const bool scan = tick % 10 == 0;
-				if ((scan || g_placing) && !g_queued.exchange(true))
+				// A busy queue delays the scan. Start the next full interval only once it is queued.
+				if (ticks < 10) ++ticks;
+				const bool scan = ticks == 10;
+				if ((scan || g_placing) && !g_queued.exchange(true)) {
+					if (scan) ticks = 0;
 					SKSE::GetTaskInterface()->AddTask([scan] {
 						if (g_clearLoadedEffects && CanUpdate()) {
 							if (!g_dryRun) StopShaders({});
@@ -685,6 +670,7 @@ namespace
 						if (scan) Scan();
 						g_queued = false;
 					});
+				}
 			}
 		}).detach();
 	}

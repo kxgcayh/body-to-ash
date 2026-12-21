@@ -2,6 +2,8 @@
 
 `./build.sh` cross-compiles the SKSE DLL and Papyrus script, builds the ESP from `data/plugin/`, and generates the PCM audio in `build/` on macOS. Distribution archives use the workspace release tool and `release.toml`.
 
+For C++ changes only, run `bash build.sh --dll-only`. This rebuilds the DLL from `src/main.cpp` and `src/Cremation.h` and leaves the script, ESP and audio unchanged. Run the full build from a clean checkout or after changing any of those assets.
+
 | Needed | Setting |
 |---|---|
 | LLVM (`clang-cl`) and `lld-link` from Homebrew | paths in `build.sh` |

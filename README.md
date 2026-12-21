@@ -25,9 +25,9 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 ## What the Mod Does
 
 1. Once a second, an SKSE plugin looks for dead bodies that lie on a fire near you.
-2. The body smokes on contact, catches fire at about 2 seconds and burns more strongly at about 5 seconds. The timer pauses off the fire. Heat resumes within the roughly three-second grace period.
-3. Around 10 seconds the body is engulfed. After 4 more seconds it turns into the game's own ash pile, using the vanilla disintegration sequence.
-4. The pile is made half the vanilla size and put on the ground beside the fire, on the side facing you. More bodies get their own places around the fire.
+2. The body smokes on contact, catches fire at about 2 seconds and burns more strongly at about 5 seconds. If it rolls off, heating pauses and the crackling stops. Smoke fades, with a few lingering embers on high quality if the body had caught fire. Returning before the third missed one-second scan resumes the same heating phase. After three misses, heating starts over on the next contact.
+3. Around 10 seconds the body is engulfed. Moving it away at this point cannot interrupt cremation. After 4 more seconds it turns into the game's own ash pile, using the vanilla disintegration sequence.
+4. The pile is half the vanilla size by default. The mod tries the ground on your side of the fire first, then checks other positions around the fire to avoid obstacles and recent piles.
 5. Once its model loads, the pile cools for 10 seconds by default. Loot is available during cooling.
 
 **Fires that count:** campfires (normal and giant), burning fireplace wood, the common open fire effects, blacksmith forges, and the fire of the Lunar Forge, where the pile stays on the coals. Other fires can be added in the INI by model name.
@@ -49,6 +49,7 @@ Bodies stay where they fall until the game cleans them up. A burning campfire or
 | `DryRun` | 0 | 1 burns nothing and only writes to the log |
 | `ForgeAhead` | 167 | how far the coals of a forge lie ahead of the place where the smith stands |
 | `ScanRadius` | 2500 | how far from you fires and bodies are checked, in game units |
+| `LogScans` | 0 | 1 logs each scan and pile update separately, including active sound counts during placement and cooling |
 | `Visuals.ProgressiveBurning` | 1 | effects during heating and the onset of engulfment |
 | `Visuals.Smoke` | 1 | smoke during heating |
 | `Visuals.Embers` | 1 | sparks, flare and cooling embers at high quality |
@@ -76,7 +77,9 @@ See `BUILDING.md`.
 
 ## Verification Status
 
-**Version 0.3.0 passed the standard campfire test** at Redoran's Retreat on Skyrim 1.7.104. Two bandits burned in separate runs. Each produced one ash pile about 14.5 seconds after contact. The player confirmed progressive flames, smoke, fire sounds, visible cooling and normal looting through the pile.
+**An earlier 0.3.0 build passed the standard campfire test** at Redoran's Retreat on Skyrim 1.7.104. Two bandits burned in separate runs. Each produced one ash pile about 14.5 seconds after contact. The player confirmed progressive flames, smoke, fire sounds, visible cooling and normal looting through the pile.
+
+The current development build adds smoldering and changes how it chooses positions for multiple piles. Offline tests cover the heating timers, interruptions, quality settings, sound limit and placement choices. These changes still need an in-game check.
 
 The first inventory comparison showed a mismatch between the counts before repositioning the corpse and after cooling. The cause remains unresolved. On the second run, all ten inventory entries matched from shortly after repositioning through the end of cooling. Separate checks for looting during and after cooling are still pending.
 
